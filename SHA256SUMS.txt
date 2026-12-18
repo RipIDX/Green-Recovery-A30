@@ -1,3 +1,3 @@
-da289f1cd90e4bb6c3e4f398243a9ceb00f1ab022dd172a6ed91fd52cc849ab6  A30-Native-04.img
+4b3342ab7bd684bae1ee7c512820b29dd186f8819bae3e4cbef17b8e8ed770da  Green-A30-05.img
 eb1b84e3b73fb74c27588f84d9211afcd482988d0cd1c0cd357d34be49c667a2  Linux-A30-TEMPLATE.iso
 45f8a43aa5db3a1a2e473126fdbc4e63bee423dbb9c0a2edf02a416726b7cedf  Windows-A30-TEMPLATE.iso

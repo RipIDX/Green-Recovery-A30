@@ -31,11 +31,7 @@ def go(y,label,page,**settings):
 def finish_page(page):
  return f'<action><touch key="back"/><action function="page">{page}</action></action></page>'
 def presets():
- out=header('osmenu','Install OS')+lines('One native OS  |  SM-A305FN','Target: internal storage','ISO preview only. No writes.')
- for i,os in enumerate(['Linux','Windows']):
-  out+=go(710+i*213,os+' ARM64','oschoose',green_os=os,green_iso='',green_dir='/sdcard')
- out+=go(1140,'Android recovery ZIP','install',tw_selectimage='0')+go(1430,'Overview','main')+finish_page('main')
- out+=header('oschoose','%green_os% ARM64')+lines('Select an ISO file')
+ out=header('oschoose','%green_os% ARM64')+lines('Select an ISO file')
  out+='<fileselector><placement x="36" y="450" w="1008" h="1000"/><text>%green_dir%</text><filter extn=".iso;.ISO" folders="1" files="1"/><path name="green_dir" default="/sdcard"/><data name="green_iso"/><selection name="green_name"/></fileselector>'
  out+='<action><condition var1="green_iso" op="modified"/><actions><action function="set">tw_filecheck=%green_iso%</action><action function="set">tw_existpage=osreview</action><action function="set">tw_notexistpage=osmissing</action><action function="page">filecheck</action></actions></action>'
  out+=go(1510,'Back','osmenu')+finish_page('osmenu')
@@ -43,27 +39,44 @@ def presets():
  out+=go(1320,'Choose another ISO','oschoose',green_iso='')+go(1530,'Overview','main')+finish_page('osmenu')
  return out+header('osmissing','File unavailable')+lines('Check storage and try again.')+go(720,'Back','osmenu')+finish_page('osmenu')
 
-def menu():
- out='<page name="main2"><template name="page"/><text style="text_l"><placement x="%col1_x_header%" y="%row3_header_y%"/><text>A30 Recovery</text></text><text style="text_m"><placement x="%col1_x_header%" y="%row4_header_y%"/><text>SM-A305FN  |  TWRP %tw_version%</text></text>'
- for y,label in [(350,'Overview')]:
-  out+=f'<text style="text_m"><placement x="54" y="{y}"/><text>{label}</text></text>'
- for i,(label,page) in enumerate(zip(labels,pages)):
-  act=f'<action function="page">{page}</action>'
-  if i<2:act=f'<actions><action function="queueclear"/><action function="set">tw_selectimage={i}</action>'+act+'</actions>'
-  out+=f'<button style="main_button_half_height"><placement x="{36+504*(i%2)}" y="{710+206*(i//2)}"/><text>{label}</text>{act}</button>'
- return out+go(455,'Install OS','osmenu')+'</page>'+presets()
+from panel import panel, text, box
+def skin(b):
+ # Keep variable names and filesystem paths used by the recovery engine.
+ return re.sub(rb'(?<![/_])\b(?:Team Win Recovery Project|TWRP)\b',b'Recovery',b).replace(b'Recovery Recovery',b'Recovery')
 def change(n,b):
  if n=='twres/portrait.xml':
-  b=re.sub(rb'<page name="main2">.*?</page>',menu().encode(),b,flags=re.S)
- if n in ('twres/ui.xml','twres/portrait.xml','twres/splash.xml'):
-  b=b.replace(b'#0090CA',b'#12683F').replace(b'#1A1A1A',b'#030805').replace(b'#76FF03',b'#51BC82')
-  ET.fromstring(b)
+  b=re.sub(rb'<page name="main2">.*?</page>',lambda m:(panel()+presets()).encode(),b,flags=re.S)
+  b=re.sub(rb'<page name="installapp">.*?</page>',b'<page name="installapp"><action><actions><action function="set">tw_app_install_status=0</action><action function="page">%tw_back%</action></actions></action></page>',b,flags=re.S)
+  b=re.sub(rb'<listitem name="\{@(?:reboot_install_app_hdr|uninstall_twrp_system_app|reboot_install_app_prompt_install|change_twrp_folder_btn)=.*?</listitem>',b'',b,flags=re.S)
+  b=skin(b).replace(b'tw_action_param=Recovery<',b'tw_action_param=TWRP<')
+ if n=='twres/languages/en.xml':
+  b=skin(b)
+ if n=='twres/splash.xml':
+  splash='<page name="splash"><background color="#222222"/>'+text(310,817,'Green Recovery','#ECECEC','l')+box(310,920,430,7,'#69C848')+text(310,978,'Galaxy A30  /  SM-A305FN','#60BBD2')+'</page>'
+  b=re.sub(rb'<page name="splash">.*?</page>',splash.encode(),b,flags=re.S).replace(b'<title>TWRP</title>',b'<title>Green Recovery</title>')
+ if n=='twres/ui.xml':
+  b=b.replace(b'<fill color="%accent_color%">\n\t\t\t\t<placement x="0" y="0" w="%screen_width%" h="%header_height%"',b'<fill color="#303030">\n\t\t\t\t<placement x="0" y="0" w="%screen_width%" h="%header_height%"').replace(b'<text>%tw_version%</text>',b'<text>Green 0.5</text>')
+ if n.endswith('.xml') and n.startswith('twres/'):
+  b=b.replace(b'#0090CA',b'#428FA5').replace(b'#1A1A1A',b'#222222').replace(b'#76FF03',b'#69C848')
+  if n in ('twres/portrait.xml','twres/ui.xml','twres/splash.xml','twres/languages/en.xml'):ET.fromstring(b)
+ if n in ('twres/images/logo.png','twres/images/splashlogo.png','twres/images/splashteamwin.png'):
+  im=Image.new('RGBA',Image.open(io.BytesIO(b)).size)
+  draw=ImageDraw.Draw(im)
+  draw.rounded_rectangle((36,100,148,212),18,outline='#69C848',width=6)
+  draw.line([(64,130),(91,156),(64,182)],fill='#EEEEEE',width=7)
+  draw.line([(92,182),(123,182)],fill='#60BBD2',width=7)
+  f=io.BytesIO();im.save(f,'PNG');b=f.getvalue()
  if n.startswith('twres/images/main_button') and n.endswith('.png'):
   im=Image.new('RGBA',Image.open(io.BytesIO(b)).size)
   w,h=im.size
-  ImageDraw.Draw(im).rounded_rectangle((10,10,w-11,h-11),12,fill='#10452E',outline='#277B51',width=3)
+  ImageDraw.Draw(im).rounded_rectangle((10,10,w-11,h-11),12,fill='#285B6A',outline='#498CA1',width=3)
   f=io.BytesIO();im.save(f,'PNG');b=f.getvalue()
  return b
+# Add a regular file before the archive trailer.
+name='twres/layout.sh'
+raw=name.encode()+bytes(1)
+head=b'070701'+b''.join(('%08x'%v).encode() for v in [0x77ee01,0o100644,0,0,1,0,0,0,0,0,0,len(raw),0])+raw
+E.insert(-1,(name,head+bytes(-len(head)%4),P('layout.sh').read_bytes()))
 buf=bytearray()
 for n,h,b in E:
  b=change(n,b)
@@ -91,5 +104,5 @@ for (n,h,b),(m,_,v) in zip(E,decoded):
  assert n==m and change(n,b)==v
  if n=='twres/portrait.xml':
   assert all(x in re.findall(rb'<page name="([^"]+)"',v) for x in map(str.encode,pages))
-P('A30-Native-04.img').write_bytes(out)
+P('Green-A30-05.img').write_bytes(out)
 print(len(out),hashlib.sha256(out).hexdigest())
