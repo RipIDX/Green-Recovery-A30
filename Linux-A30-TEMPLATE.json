@@ -1,0 +1,20 @@
+{
+  "system": "Linux",
+  "arch": "arm64",
+  "device": "SM-A305FN",
+  "soc": "Exynos 7904",
+  "mode": "native-single",
+  "target": "internal",
+  "status": "template",
+  "required": [
+    "kernel",
+    "initramfs",
+    "device-tree",
+    "rootfs",
+    "firmware"
+  ],
+  "payloads": [],
+  "layout": null,
+  "allow_erase": false,
+  "allow_install": false
+}

@@ -1,0 +1,19 @@
+{
+  "system": "Windows",
+  "arch": "arm64",
+  "device": "SM-A305FN",
+  "soc": "Exynos 7904",
+  "mode": "native-single",
+  "target": "internal",
+  "status": "template",
+  "required": [
+    "UEFI",
+    "ACPI",
+    "ARM64 drivers",
+    "Windows ARM64 installation media"
+  ],
+  "payloads": [],
+  "layout": null,
+  "allow_erase": false,
+  "allow_install": false
+}
