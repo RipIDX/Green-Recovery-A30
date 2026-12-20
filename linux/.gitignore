@@ -1,0 +1,4 @@
+*.tar.gz
+out/
+*.img
+a30-report.txt
