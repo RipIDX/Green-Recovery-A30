@@ -24,4 +24,4 @@ mmcblk0p1  example
 """
 buf=subprocess.check_output(['out/preview'],input=sample)
 image=Image.frombytes("RGB",(1080,2340),buf,"raw","RGBX")
-image.resize((540,1170),Image.Resampling.LANCZOS).save('out/preview-sample.png')
+image.resize((540,1170),Image.Resampling.LANCZOS).save('out/desktop-menu.png')

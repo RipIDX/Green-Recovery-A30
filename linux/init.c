@@ -1,4 +1,4 @@
-// A30 early userspace. Local diagnostics, no block device or networking setup.
+// A30 early userspace. Diagnostics and a chooser for an optional read-only desktop root.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -78,7 +78,7 @@ static void draw(void) {
     page=(page+pages)%pages;
     rect(0,0,w,h,0x222222);
     rect(0,0,w,y,0x292929);
-    label(pad,y/2,"Green Linux   /   Galaxy A30",0xf4f4f4);
+    label(pad,y/2,"<  Desktops    /    Hardware",0xf4f4f4);
     rect(0,y-3,w,3,0x65b552);
     for(int i=page*rows;i<count && i<(page+1)*rows;i++,y+=row) {
         int header=!strcmp(lines[i],"SYSTEM") || !strcmp(lines[i],"DISPLAY AND INPUT") ||
@@ -97,13 +97,14 @@ static void draw(void) {
     label(pad,h*94/100,"Hold Vol + and Vol - 3s for Recovery",0xbbbbbb);
     if (fb>=0) ioctl(fb,FBIOPAN_DISPLAY,&v);
 }
+#include "desktop/chooser.h"
 #ifdef PREVIEW
 int main(void) {
     v.xres=1080; v.yres=2340; v.bits_per_pixel=32;
     v.red.length=v.green.length=v.blue.length=8; v.green.offset=8; v.blue.offset=16;
     f.line_length=v.xres*4;
     mem=calloc(v.yres,f.line_length);
-    parse(stdin); draw();
+    parse(stdin); if(getenv("DIAGNOSTICS"))draw();else chooser();
     fwrite(mem,f.line_length,v.yres,stdout);
     free(mem);
 }
@@ -165,12 +166,16 @@ static void scan(void) {
     }
 }
 static void shift(int d) {
-    page+=d;
-    if(fb>=0) draw();
+    if(session || fb<0)return;
+    if(diagnostics){page+=d;draw();}
+    else {selection=(selection+d+3)%3;notice=NULL;chooser();}
 }
 static int up,down;
 static void handle(int i,struct input_event e) {
     if(e.type==EV_KEY && e.value!=2) {
+        if(e.code==KEY_POWER && e.value==1 && !session && fb>=0){
+            if(diagnostics){diagnostics=0;chooser();}else launch();
+        }
         if(e.code==KEY_VOLUMEUP) { up=e.value; if(up) shift(1); }
         if(e.code==KEY_VOLUMEDOWN) { down=e.value; if(down) shift(-1); }
     }
@@ -183,10 +188,9 @@ static void handle(int i,struct input_event e) {
     }
     if(e.type==EV_SYN && e.code==SYN_REPORT && pressed[i]) {
         pressed[i]=0;
-        int range=ay[i].maximum-ay[i].minimum;
-        int pos=y[i]-ay[i].minimum;
-        if(range>0 && pos*100>=85*range && pos*100<=92*range)
-            shift(x[i]<(ax[i].maximum+ax[i].minimum)/2 ? -1 : 1);
+        long rx=(long)ax[i].maximum-ax[i].minimum;
+        long ry=(long)ay[i].maximum-ay[i].minimum;
+        if(rx>0 && ry>0)tap(((long)x[i]-ax[i].minimum)*539/rx,((long)y[i]-ay[i].minimum)*1169/ry);
     }
 }
 int main(void) {
@@ -204,11 +208,13 @@ int main(void) {
     long next=0,held=0;
     for(;;) {
         long t=now();
+        session_check();
         if(t>=next) {
             scan();
-            if(fb<0 && screen()) logmsg("framebuffer mapped");
-            report();
-            if(fb>=0) draw();
+            int opened=(fb<0 && screen());
+            if(!session && (opened||diagnostics))report();
+            if(opened)chooser();
+            else if(fb>=0 && diagnostics && !session)draw();
             next=t+(fb<0 ? 2000:10000);
         }
         if(up && down) {

@@ -1,4 +1,4 @@
-"""Build the A30 Alpine RAM diagnostic. Never opens a device or invokes a flasher."""
+"""Build the A30 Alpine desktop bootstrap. Never opens a device or invokes a flasher."""
 import gzip, hashlib, os, stat, struct, subprocess, tarfile
 from pathlib import Path
 from font import generate
@@ -6,7 +6,7 @@ from font import generate
 OUT = Path("out")
 SOURCE = Path("twrp-3.7.0_9-0-a30.img")
 ALPINE = Path("alpine-minirootfs-3.21.10-aarch64.tar.gz")
-TARGET = OUT/"a30-alpine-ram-dev01.img"
+TARGET = OUT/"a30-alpine-desktop-dev02.img"
 def require(test,reason):
     if not test:
         raise ValueError(reason)
@@ -59,6 +59,14 @@ def rootfs():
             elif item.isfile():kind,content=stat.S_IFREG,tar.extractfile(item).read()
             else:raise ValueError(name)
             files[name]=(kind|item.mode,content)
+    with (OUT/"green-desktops.ext4").open("rb") as image:
+        digest=hashlib.sha256()
+        while chunk:=image.read(1048576):
+            digest.update(chunk)
+        require(image.tell()==1344*1048576,"desktop filesystem length")
+    files["desktop.digest"]=(0o100644,("1344 "+digest.hexdigest()+"\n").encode())
+    files["desktop.sh"]=(0o100755,Path("desktop/enter.sh").read_bytes())
+    files["chooser.rgb"]=(0o100644,(OUT/"chooser.rgb").read_bytes())
     files["init"]=(0o100755,(OUT/"init").read_bytes())
     files["report.sh"]=(0o100755,Path("report.sh").read_bytes())
     files["dev/console"]=(stat.S_IFCHR|0o600,b"")
@@ -103,6 +111,8 @@ def build():
     a,r,dt,_,digest=parse(ref)
     require(ref[576:596]==digest,"unexpected reference digest")
     tw=read_archive(gzip.decompress(ref[a:a+r]))
+    from desktop.artwork import artwork
+    artwork(tw["twres/fonts/RobotoCondensed-Regular.ttf"][1],OUT)
     generate(tw["twres/fonts/DroidSansMono.ttf"][1],OUT/"font.h")
     conf=gzip.decompress(ref.split(b"IKCFG_ST",1)[1].split(b"IKCFG_ED",1)[0])
     for key in ["ARM64","BLK_DEV_INITRD","RD_GZIP","BINFMT_ELF","DEVTMPFS","INPUT_EVDEV","FB","TMPFS","EXYNOS_DECON_LCD_EA8076_A30"]:

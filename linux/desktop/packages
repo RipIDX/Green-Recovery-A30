@@ -1,0 +1,7 @@
+alpine-base
+xvfb xauth xkeyboard-config xkbcomp xdpyinfo xsetroot dbus dbus-x11 elogind polkit-elogind
+xfce4-session xfce4-panel xfwm4 xfdesktop xfce4-settings thunar xfce4-terminal
+gnome-session gnome-shell gnome-settings-daemon nautilus mesa-dri-gallium mesa-gl
+openbox tint2 matchbox-keyboard font-dejavu adwaita-icon-theme
+libxtst
+exo xdg-utils xfce4-appfinder

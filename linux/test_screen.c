@@ -12,7 +12,7 @@ int main(void) {
         f.line_length=1080*(depth/8)+32;
         mem=calloc(4680,f.line_length);
         assert(mem);
-        count=80; page=0;
+        count=80; page=0; diagnostics=1;
         fb=99999; /* invalid host fd, FBIOPAN_DISPLAY returns EBADF */
         strcpy(lines[0],"SYSTEM");
         draw();
@@ -28,6 +28,16 @@ int main(void) {
         handle(1,(struct input_event){.type=EV_SYN,.code=SYN_REPORT});
         assert(page==0);
         assert(mem[0]==0 && mem[2340*f.line_length]!=0);
+        tap(100,50);
+        assert(!diagnostics && selection==0);
+        tap(100,460);
+        assert(!strcmp(choices[selection],"gnome"));
+        tap(100,600);
+        assert(!strcmp(choices[selection],"openbox"));
+        shift(1);
+        assert(!strcmp(choices[selection],"xfce"));
+        tap(120,870);
+        assert(diagnostics);
         free(mem);
     }
     puts("Host screen and input tests passed");
