@@ -4,7 +4,7 @@
 
 ## Запуск
 
-1. Распакуйте весь архив на доверенном ПК. Понадобятся Python 3.9+ с Tk и свежие [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Добавьте adb в PATH или распакуйте содержимое platform-tools рядом со start.py.
+1. Распакуйте весь архив на доверенном ПК. Понадобятся Python 3.9+ с Tk и свежие [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Распакуйте папку platform-tools рядом со start.py или добавьте её в PATH. В Windows при отсутствии ADB можно нажать Y и Enter в окне запуска для загрузки Platform Tools с сайта Google. Программа не меняет системный PATH.
 2. Загрузите SM-A305FN в совместимое Recovery с root ADB и поддержкой shell v2. Оставьте его на главном экране, без активных операций. Подключите только этот телефон. Раздел /data должен быть уже расшифрован и смонтирован для записи, свободно от 1600 МиБ. Если Recovery не видит данные, остановитесь. Форматирование уничтожит файлы.
 3. Откройте терминал в распакованной папке. Команда `python start.py --check` проверяет модель, права ADB, монтирование /data и локальные контрольные суммы без записи на телефон. Для запуска Xfce выполните команду ниже. В Windows можно открыть Start-USB.cmd двойным щелчком.
 

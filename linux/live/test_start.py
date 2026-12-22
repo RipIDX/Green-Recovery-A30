@@ -58,3 +58,29 @@ class LaunchChecks(unittest.TestCase):
         start.upload()
         self.assertEqual(start.sp.check_call.call_count, 2)
         self.assertTrue(start.sp.check_call.call_args_list[0][0][0][-1].endswith('.img.part'))
+
+
+class AdbSearch(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = start.Path(tmp.name)
+        for p in (patch.object(start, 'HERE', self.root), patch.object(start.shutil, 'which', return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_windows_locations(self):
+        for folder in [self.root / 'platform-tools', self.root / 'Android SDK' / 'platform-tools', self.root]:
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in start.WIN_FILES:
+                (folder / name).touch(mode=0o755)
+            self.assertEqual(start.find_adb(True, {'ANDROID_HOME': str(self.root / 'Android SDK')}),
+                             str(folder / 'adb.exe'))
+            (folder / 'AdbWinApi.dll').unlink()
+            self.assertIsNone(start.find_adb(True, {}))
+
+    def test_no_overwrite(self):
+        (self.root / 'platform-tools').mkdir()
+        with self.assertRaisesRegex(SystemExit, "incomplete folder"):
+            start.install_tools()

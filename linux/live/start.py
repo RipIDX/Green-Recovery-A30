@@ -1,6 +1,7 @@
 """Start the A30 live desktop from a trusted PC and an idle, rooted recovery."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import queue
 import re
@@ -13,7 +14,65 @@ HERE = Path(__file__).resolve().parent
 IMG = "GreenLinux-A30.img"
 DATA = "/data/green-linux-dev03"
 RUN = "/tmp/green-a30-run"
-ADB = [shutil.which("adb") or str(HERE / ("adb.exe" if sys.platform == "win32" else "adb"))]
+ADB = []
+TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+WIN_FILES = ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")
+
+
+def find_adb(windows, env):
+    exe = "adb.exe" if windows else "adb"
+    folders = [HERE / "platform-tools", HERE]
+    for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if env.get(key):
+            folders.append(Path(env[key]) / "platform-tools")
+    if windows and env.get("LOCALAPPDATA"):
+        folders.append(Path(env["LOCALAPPDATA"]) / "Android" / "Sdk" / "platform-tools")
+    found = shutil.which(exe)
+    if found:
+        folders.append(Path(found).parent)
+    for folder in folders:
+        if windows and not all((folder / f).is_file() for f in WIN_FILES):
+            continue
+        if (folder / exe).is_file() and os.access(folder / exe, os.X_OK):
+            return str((folder / exe).resolve())
+    return None
+
+
+def install_tools():
+    import tempfile
+    import urllib.request
+    import zipfile
+    dest = HERE / "platform-tools"
+    require(not dest.exists(), f"Check the incomplete folder {dest}. Extract the full Google ZIP there.")
+    print("Downloading Android Platform Tools from Google...")
+    with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+        archive = Path(tmp) / "tools.zip"
+        with urllib.request.urlopen(TOOLS_URL, timeout=60) as response, archive.open("wb") as file:
+            require(response.geturl().startswith("https://"), "Expected HTTPS from Google.")
+            shutil.copyfileobj(response, file)
+        try:
+            with zipfile.ZipFile(archive) as z:
+                for name in WIN_FILES + ("NOTICE.txt", "source.properties"):
+                    require("platform-tools/" + name in z.namelist(), "Incomplete Platform Tools ZIP.")
+                z.extractall(tmp)
+        except zipfile.BadZipFile:
+            sys.exit("Invalid download. Extract the official Platform Tools ZIP manually.")
+        (Path(tmp) / "platform-tools").rename(dest)
+
+
+def setup_adb():
+    windows = sys.platform == "win32"
+    path = find_adb(windows, os.environ)
+    if not path and windows:
+        print("adb.exe or its DLLs are missing. Official Windows download:", TOOLS_URL)
+        if sys.stdin.isatty() and not (HERE / "platform-tools").exists():
+            choice = input("Download Google Platform Tools into this folder? [y/N] ")
+            if choice.strip().lower() in ("y", "yes", "д", "да"):
+                install_tools()
+                path = find_adb(True, os.environ)
+    require(path, f"ADB missing. Extract the complete Platform Tools folder into {HERE} or add it to PATH.")
+    print("Using ADB:", path)
+    ADB[:] = [path]
 
 
 def shell(cmd):
@@ -177,6 +236,10 @@ def main():
     actions.add_argument("--check", action="store_true", help="Read device status without uploading files")
     actions.add_argument("--stop", action="store_true", help="End the live session")
     args = parser.parse_args()
+    if not args.stop:
+        for name in ("SHA256SUMS.txt", IMG, "green-run"):
+            require((HERE / name).is_file(), f"Missing {HERE / name}. Extract the launcher beside {IMG}.")
+    setup_adb()
     identify()
     if args.check:
         check()
