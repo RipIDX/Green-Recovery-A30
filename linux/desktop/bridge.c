@@ -144,11 +144,53 @@ static void event(struct touch *p, struct input_event e) {
 // Request/response over a binary adb shell. No TCP listener on the phone.
 extern unsigned char XKeysymToKeycode(Display *, unsigned long);
 extern int XTestFakeKeyEvent(Display *, unsigned, int, unsigned long);
+#ifdef GREEN_V4
+// Each reply occupies one line. Escape LF and ESC so stray diagnostics
+// cannot permanently shift the following frames. zlib verifies Adler-32.
+extern int compress2(unsigned char *, unsigned long *, const unsigned char *,
+                     unsigned long, int);
+static int send_frame(int force) {
+  static unsigned char snapshot[W * H * 4], rgb[W * H * 3];
+  static unsigned char zipped[sizeof rgb + 4096], wire[2 * sizeof zipped + 8];
+  static int valid;
+  if (!force && valid && !memcmp(snapshot, source, sizeof snapshot))
+    return fputs("GA4=\n", stdout) < 0 || fflush(stdout);
+  memcpy(snapshot, source, sizeof snapshot);
+  valid = 1;
+  for (int i = 0; i < W * H; i++) {
+    rgb[3 * i] = snapshot[4 * i + 2];
+    rgb[3 * i + 1] = snapshot[4 * i + 1];
+    rgb[3 * i + 2] = snapshot[4 * i];
+  }
+  unsigned long n = sizeof zipped;
+  if (compress2(zipped, &n, rgb, sizeof rgb, 1))
+    return 1;
+  memcpy(wire, "GA4:", 4);
+  size_t end = 4;
+  for (unsigned long i = 0; i < n; i++) {
+    unsigned char c = zipped[i];
+    if (c == 10 || c == 27) {
+      wire[end++] = 27;
+      c ^= 32;
+    }
+    wire[end++] = c;
+  }
+  wire[end++] = '\n';
+  return fwrite(wire, 1, end, stdout) != end || fflush(stdout);
+}
+#endif
 static int usb(void) {
+#ifndef GREEN_V4
   static unsigned char pixels[W * H * 3];
+#endif
   char cmd[96];
   while (fgets(cmd, sizeof cmd, stdin)) {
     int a, b;
+#ifdef GREEN_V4
+    if (!strcmp(cmd, "frame\n") || !strcmp(cmd, "refresh\n")) {
+      if (send_frame(cmd[0] == 'r'))
+        return 1;
+#else
     if (!strcmp(cmd, "frame\n")) {
       for (int i = 0; i < W * H; ++i) {
         pixels[i * 3] = source[i * 4 + 2];
@@ -158,6 +200,7 @@ static int usb(void) {
       if (fwrite(pixels, 1, sizeof pixels, stdout) != sizeof pixels ||
           fflush(stdout))
         return 1;
+#endif
     } else if (sscanf(cmd, "move %d %d", &a, &b) == 2 && a >= 0 && a < W &&
                b >= 0 && b < H)
       XTestFakeMotionEvent(display, 0, a, b, 0);

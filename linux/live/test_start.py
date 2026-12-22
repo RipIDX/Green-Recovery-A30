@@ -84,3 +84,31 @@ class AdbSearch(unittest.TestCase):
         (self.root / 'platform-tools').mkdir()
         with self.assertRaisesRegex(SystemExit, "incomplete folder"):
             start.install_tools()
+
+
+class Frames(unittest.TestCase):
+    def test_roundtrip(self):
+        import zlib
+        rgb = (bytes(range(256)) * (start.FRAME // 256 + 1))[:start.FRAME]
+        body = zlib.compress(rgb, 1).replace(b'\x1b', b'\x1b;').replace(b'\n', b'\x1b*')
+        frame = b'GA4:' + body + b'\n'
+        for bad in (b'junk' + frame, frame[:-10] + b'\n', b'GA4:bad\n'):
+            with self.assertRaises((ValueError, zlib.error)):
+                start.decode_frame(bad)
+            self.assertEqual(start.decode_frame(frame), rgb)
+        self.assertEqual(start.decode_frame(b'GA4=\n'), b'')
+
+
+class BootRead(unittest.TestCase):
+    def test_read_only(self):
+        from tempfile import TemporaryDirectory
+        data = b'ANDROID!' + bytes(8192)
+        path = '/dev/block/mmcblk0p10'
+        with TemporaryDirectory() as d, patch.object(start, 'HERE', start.Path(d)), \
+                patch.object(start, 'shell', side_effect=[path,'8200',start.hashlib.sha256(data).hexdigest()]), \
+                patch.object(start.sp, 'check_output', return_value=data) as call, patch("builtins.print"):
+            start.backup_boot()
+            self.assertEqual(call.call_args.args[0][-1], 'cat '+path)
+            self.assertEqual((start.HERE/'Lineage-boot.img').read_bytes(),data)
+            with self.assertRaises(SystemExit):
+                start.backup_boot()

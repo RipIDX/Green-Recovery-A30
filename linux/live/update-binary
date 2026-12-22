@@ -1,0 +1,25 @@
+#!/sbin/sh
+set -eu
+# Only launch the installed file. No partition writes or formatting.
+fd=$2
+msg() { printf 'ui_print %s\nui_print\n' "$*" >"/proc/self/fd/$fd"; }
+case "$(getprop ro.bootloader)" in A305FN?*) ;; *) msg "Wrong bootloader"; exit 1;; esac
+[ "$(getprop init.svc.zygote)" != running ] || exit 1
+dir=/data/green-linux-dev03
+img=$dir/GreenLinux-A30.img
+[ ! -L "$dir" ] && [ "$(stat -c %u:%a "$dir")" = 0:700 ] || exit 1
+[ -f "$img" ] && [ ! -L "$img" ] || { msg "Mount Data and run Install.cmd first"; exit 1; }
+msg "Checking Green Linux. Keep Data mounted."
+sum=$(sha256sum "$img")
+[ "${sum%% *}" = '@IMAGE@' ] || { msg "Image checksum failed"; exit 1; }
+umask 077
+work=$(mktemp -d /tmp/green04.XXXXXX)
+trap 'rm -f "$work/run"; rmdir "$work"' EXIT
+unzip -p "$3" green-run >"$work/run"
+sum=$(sha256sum "$work/run")
+[ "${sum%% *}" = '@RUN@' ] || exit 1
+chmod 700 "$work/run"
+rm -f /tmp/green-a30.stop
+msg "Starting Xfce. Log out to return to Recovery."
+"$work/run" xfce phone </dev/null >/tmp/green04.log 2>&1 || { msg "Launch failed. See /tmp/green04.log"; exit 1; }
+msg "Linux session ended."

@@ -108,6 +108,43 @@ static void devices(int phone) {
     node(name, 1);
   }
 }
+#define STORAGE "/data/green-linux-dev03"
+#define EMBED(sym, path)                                                       \
+  __asm__(".pushsection .rodata\n" #sym ":\n.incbin \"" path "\"\n" #sym       \
+          "_end:\n.popsection\n");                                             \
+  extern const unsigned char sym[], sym##_end[]
+EMBED(bridge_data, "out/bridge4");
+EMBED(session_data, "desktop/session.sh");
+
+static void overlay_file(const char *file, const unsigned char *data,
+                         size_t len) {
+  char src[160], dest[160];
+  snprintf(src, sizeof src, ROOT "/run/%s", file);
+  snprintf(dest, sizeof dest, ROOT "/opt/green/%s", file);
+  int fd = open(src, O_WRONLY | O_EXCL | O_CREAT, 0755);
+  if (fd < 0 || write(fd, data, len) != (ssize_t)len || close(fd) ||
+      mount(src, dest, NULL, MS_BIND, NULL))
+    fail(file);
+}
+static void persistent_home(void) {
+  struct stat st;
+  const char *path = STORAGE "/home";
+  if (mkdir(path, 0755) && errno != EEXIST)
+    fail(path);
+  if (lstat(path, &st) || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
+      (st.st_mode & 0022))
+    fail("unsafe home");
+  if (mkdir(STORAGE "/home/green", 0700) && errno != EEXIST)
+    fail("green");
+  if (lstat(STORAGE "/home/green", &st) || !S_ISDIR(st.st_mode) ||
+      (st.st_uid != 1000 && st.st_uid != 0))
+    fail("unsafe user directory");
+  if (mount(path, ROOT "/home", NULL, MS_BIND, NULL) ||
+      mount(NULL, ROOT "/home", NULL, MS_BIND | MS_REMOUNT | TEMP | MS_NOEXEC,
+            NULL))
+    fail(path);
+}
+
 static int supervise(char *desktop, char *mode) {
   if (prctl(PR_SET_PDEATHSIG, SIGKILL))
     fail("pdeathsig");
@@ -117,7 +154,9 @@ static int supervise(char *desktop, char *mode) {
     fail("sysfs");
   tmp(ROOT "/run", "mode=755,size=64m");
   tmp(ROOT "/tmp", "mode=1777,size=128m");
-  tmp(ROOT "/home", "mode=755,size=256m");
+  persistent_home();
+  overlay_file("bridge", bridge_data, bridge_data_end - bridge_data);
+  overlay_file("session.sh", session_data, session_data_end - session_data);
   devices(!strcmp(mode, "phone"));
   if (chdir(ROOT) || chroot(".") || chdir("/"))
     fail("chroot");

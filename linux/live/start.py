@@ -8,7 +8,9 @@ import re
 import shutil
 import subprocess as sp
 import sys
+import time
 import threading
+import zlib
 
 HERE = Path(__file__).resolve().parent
 IMG = "GreenLinux-A30.img"
@@ -167,6 +169,63 @@ def upload():
     shell("chmod 700 " + RUN)
 
 
+def install():
+    name = "Start-Xfce-04.zip"
+    checksum = verify_local(name)
+    upload()
+    # Publish only a fully verified launcher in internal storage.
+    dest = "/data/media/0/" + name
+    shell("test -d /data/media/0 && test ! -L /data/media/0")
+    present = shell(f"if test -e {dest} || test -L {dest}; then echo yes; else echo no; fi")
+    if present == "no":
+        shell(f"test ! -e {dest}.part && test ! -L {dest}.part")
+        sp.check_call(ADB + ["push", str(HERE / name), dest + ".part"])
+        require(shell(f"sha256sum {dest}.part").split()[0] == checksum,
+                "Launcher transfer failed.")
+        shell(f"mv {dest}.part {dest}")
+    shell(f"test -f {dest} && test ! -L {dest}")
+    require(shell(f"sha256sum {dest}").split()[0] == checksum,
+            "Existing Recovery launcher differs. Left unchanged.")
+    print("Image and launcher verified. In Green Recovery choose Install ZIP > Internal Storage >", name)
+    print("This leaves LineageOS boot intact. Log out of Xfce to return to Recovery.")
+
+
+def backup_boot():
+    """Only read the single A30 BOOT device. Never overwrite an earlier copy."""
+    target = HERE / "Lineage-boot.img"
+    require(not target.exists(), f"Already exists: {target}")
+    path = shell("""for p in /dev/block/by-name/BOOT /dev/block/by-name/boot /dev/block/platform/*/by-name/BOOT /dev/block/platform/*/by-name/boot; do
+    if test -b "$p"; then readlink -f "$p"; break; fi
+done""")
+    require(re.fullmatch(r"/dev/block/(mmcblk[0-9]+p[0-9]+|sd[a-z][0-9]+)", path),
+            "No unambiguous A30 BOOT partition found.")
+    size = int(shell(f"blockdev --getsize64 {path}"))
+    require(4096 < size <= 128*1024*1024, "Unexpected BOOT size.")
+    data = sp.check_output(ADB + ["shell", "-T", f"cat {path}"], timeout=180)
+    require(len(data) == size and data.startswith(b"ANDROID!"), "Invalid Android boot image.")
+    digest = hashlib.sha256(data).hexdigest()
+    require(shell(f"sha256sum {path}").split()[0] == digest, "BOOT data did not match.")
+    with target.open("xb") as file:
+        file.write(data)
+    print("Verified backup on PC:", target, digest)
+
+
+FRAME = 540*1170*3
+
+
+def decode_frame(line):
+    if line == b"GA4=\n":
+        return b""
+    if not line.startswith(b"GA4:") or not line.endswith(b"\n"):
+        raise ValueError("Invalid frame")
+    compressed = line[4:-1].replace(b"\x1b*", b"\n").replace(b"\x1b;", b"\x1b")
+    stream = zlib.decompressobj()
+    rgb = stream.decompress(compressed, FRAME+1)
+    if len(rgb) != FRAME or not stream.eof or stream.unused_data:
+        raise ValueError("Incomplete frame")
+    return rgb
+
+
 def viewer(proc, tk):
     root = tk.Tk()
     root.title("Green Linux · SM-A305FN")
@@ -174,33 +233,53 @@ def viewer(proc, tk):
     canvas = tk.Canvas(root, width=540//scale, height=1170//scale, highlightthickness=0)
     canvas.pack()
     item = canvas.create_image(0, 0, anchor="nw")
-    pending = queue.Queue()
+    pending = queue.Queue(maxsize=2)
+    lock = threading.Lock()
 
     def send(msg):
-        proc.stdin.write((msg + "\n").encode("ascii"))
-        proc.stdin.flush()
+        with lock:
+            proc.stdin.write((msg + "\n").encode("ascii"))
+            proc.stdin.flush()
 
     def read_frames():
-        while True:
-            frame = proc.stdout.read(540*1170*3)
-            if len(frame) != 540*1170*3:
-                pending.put(None)
-                return
-            pending.put(frame)
+        request = "refresh"
+        bad = 0
+        try:
+            while True:
+                send(request)
+                line = proc.stdout.readline(2*FRAME+10000)
+                if not line:
+                    break
+                try:
+                    frame = decode_frame(line)
+                except (ValueError, zlib.error):
+                    bad += 1
+                    if bad >= 8:
+                        print("Frame stream damaged. Stop and reconnect USB.", file=sys.stderr)
+                        break
+                    request = "refresh"
+                    continue
+                request = "frame"
+                bad = 0
+                if frame:
+                    pending.put(frame)
+                time.sleep(0.026 if frame else 0.06)
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            pending.put(None)
 
     def update():
-        if pending.empty():
-            root.after(25, update)
-            return
-        frame = pending.get()
-        if frame is None:
-            root.destroy()
-            return
-        img = tk.PhotoImage(data=b"P6\n540 1170\n255\n"+frame, format="PPM")
-        canvas.img = img.subsample(scale, scale)
-        canvas.itemconfig(item, image=canvas.img)
-        root.after(90, lambda: send("frame"))
-        root.after(100, update)
+        if not pending.empty():
+            frame = pending.get()
+            if frame is None:
+                root.destroy()
+                return
+            img = tk.PhotoImage(data=b"P6\n540 1170\n255\n"+frame, format="PPM")
+            new = img if scale == 1 else img.subsample(scale, scale)
+            canvas.itemconfig(item, image=new)
+            canvas.img = new
+        root.after(12, update)
 
     def pointer(event):
         send(f"move {event.x*scale} {event.y*scale}")
@@ -223,7 +302,6 @@ def viewer(proc, tk):
     root.bind("<KeyRelease>", lambda e: send(f"key {e.keysym_num} 0"))
     canvas.focus_set()
     threading.Thread(target=read_frames, daemon=True).start()
-    send("frame")
     update()
     root.mainloop()
 
@@ -233,14 +311,22 @@ def main():
     parser.add_argument("desktop", choices=["xfce", "gnome", "openbox"], nargs="?", default="xfce")
     parser.add_argument("--usb", action="store_true", help="Display on PC using Tk")
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--install", action="store_true", help="Install persistent image and Recovery launcher")
+    actions.add_argument("--backup-boot", action="store_true", help="Read current Lineage boot image into a new PC file")
     actions.add_argument("--check", action="store_true", help="Read device status without uploading files")
     actions.add_argument("--stop", action="store_true", help="End the live session")
     args = parser.parse_args()
-    if not args.stop:
+    if not args.stop and not args.backup_boot:
         for name in ("SHA256SUMS.txt", IMG, "green-run"):
             require((HERE / name).is_file(), f"Missing {HERE / name}. Extract the launcher beside {IMG}.")
     setup_adb()
     identify()
+    if args.install:
+        install()
+        return
+    if args.backup_boot:
+        backup_boot()
+        return
     if args.check:
         check()
         return

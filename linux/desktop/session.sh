@@ -3,7 +3,7 @@ set -eu
 exec 3>&1 4<&0 1>&2
 export HOME=/home/green USER=green LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/user/1000
 export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
-export XAUTHORITY="$HOME/.Xauthority" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+export XAUTHORITY="$XDG_RUNTIME_DIR/.Xauthority" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
 export GSK_RENDERER=cairo GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1
 export GDK_PIXBUF_MODULE_FILE="$XDG_RUNTIME_DIR/loaders.cache"
 cd "$HOME"
@@ -35,7 +35,7 @@ kill -0 "$bridge" || { echo "Display unavailable. Try USB mode." >&2; exit 11; }
 case "$1" in
  xfce)
     export XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce
-    cp -R /opt/green/xfce4 .config/
+    [ -d .config/xfce4 ] || cp -R /opt/green/xfce4 .config/
     mkdir -p .config/autostart
     for name in localsearch-3 pulseaudio org.gnome.Evolution-alarm-notify; do
         printf "[Desktop Entry]\nType=Application\nHidden=true\n" >".config/autostart/$name.desktop"

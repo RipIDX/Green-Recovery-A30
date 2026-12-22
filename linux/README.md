@@ -1,8 +1,8 @@
-# Green Linux dev03 · Samsung Galaxy A30 SM-A305FN
+# Green Linux dev04 · Samsung Galaxy A30 SM-A305FN
 
 [Запуск тестового IMG через Recovery и результаты проверки ARM64](live/README.md)
 
-Для dev03 используется файл во внутреннем хранилище. Отдельный раздел GREENLINUX не нужен. Сборка для тестов без прошивки. Автономная загрузка на SM-A305FN пока не проверена.
+Для dev04 используется файл во внутреннем хранилище. Отдельный раздел GREENLINUX не нужен. Сборка для тестов без прошивки. Автономная загрузка на SM-A305FN пока не проверена.
 
 ## Архив · Green Linux dev02 · Samsung Galaxy A30 SM-A305FN
 
