@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+exec 3>&1 4<&0 1>&2
 export HOME=/home/green USER=green LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/user/1000
 export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
 export XAUTHORITY="$HOME/.Xauthority" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
@@ -23,14 +24,22 @@ until xdpyinfo >/dev/null 2>&1; do
     [ "$tries" -lt 100 ] || exit 10
     sleep 0.1
 done
-/opt/green/bridge "$XDG_RUNTIME_DIR/Xvfb_screen0" &
+if [ "${GREEN_DISPLAY:-phone}" = usb ]; then
+    /opt/green/bridge "$XDG_RUNTIME_DIR/Xvfb_screen0" --usb <&4 >&3 &
+else
+    /opt/green/bridge "$XDG_RUNTIME_DIR/Xvfb_screen0" &
+fi
 bridge=$!
 sleep 0.3
-kill -0 "$bridge" || exit 11
+kill -0 "$bridge" || { echo "Display unavailable. Try USB mode." >&2; exit 11; }
 case "$1" in
  xfce)
     export XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce
     cp -R /opt/green/xfce4 .config/
+    mkdir -p .config/autostart
+    for name in localsearch-3 pulseaudio org.gnome.Evolution-alarm-notify; do
+        printf "[Desktop Entry]\nType=Application\nHidden=true\n" >".config/autostart/$name.desktop"
+    done
     set -- xfce4-session ;;
  gnome)
     export XDG_CURRENT_DESKTOP=GNOME DESKTOP_SESSION=gnome
@@ -40,4 +49,7 @@ case "$1" in
     set -- sh -c 'xsetroot -solid "#39184e"; tint2 & xfce4-terminal --disable-server --geometry=44x18 & exec openbox' ;;
  *) exit 12;;
 esac
-dbus-run-session -- "$@"
+dbus-run-session -- "$@" 3>&- 4<&- &
+desktop=$!
+while kill -0 "$bridge" 2>/dev/null && kill -0 "$desktop" 2>/dev/null; do sleep 1; done
+kill "$bridge" "$desktop" 2>/dev/null || true

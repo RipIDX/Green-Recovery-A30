@@ -38,7 +38,7 @@ apk --arch aarch64 --root "$ROOT" --initdb --no-cache --no-scripts add $(cat des
 python -m desktop.generate
 python desktop/prepare.py "$ROOT"
 python desktop/check_root.py "$ROOT"
-sh desktop/pack.sh "$ROOT"
+bash desktop/pack.sh "$ROOT"
 python make_linux.py
 python preview.py
 (cd out && sha256sum a30-alpine-desktop-dev02.img green-desktops.ext4 green-desktops.ext4.zst > SHA256SUMS.txt)

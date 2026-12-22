@@ -11,6 +11,10 @@ for line in db.splitlines():
 libs=[root/p for p in ('lib','usr/lib','usr/lib/mutter-15','usr/lib/gnome-shell')]
 queue=[root/'usr/bin'/name for name in 'xfce4-session xfdesktop xfsettingsd xfce4-panel xfwm4 gnome-shell Xvfb matchbox-keyboard openbox tint2 xkbcomp xfce4-terminal thunar dbus-daemon'.split()]
 queue.extend([root/'usr/libexec/gnome-session-binary',root/'opt/green/bridge',root/'usr/lib/xorg/modules/dri/swrast_dri.so'])
+# GNOME Shell loads Gdm through GObject introspection, not DT_NEEDED.
+if not (root/'usr/lib/girepository-1.0/Gdm-1.0.typelib').is_file():
+    raise ValueError('GNOME Shell requires the Gdm typelib')
+queue.append(root/'usr/lib/libgdm.so.1')
 seen=set()
 while queue:
     p=queue.pop().resolve()

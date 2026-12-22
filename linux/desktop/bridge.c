@@ -141,6 +141,39 @@ static void event(struct touch *p, struct input_event e) {
     XFlush(display);
   }
 }
+// Request/response over a binary adb shell. No TCP listener on the phone.
+extern unsigned char XKeysymToKeycode(Display *, unsigned long);
+extern int XTestFakeKeyEvent(Display *, unsigned, int, unsigned long);
+static int usb(void) {
+  static unsigned char pixels[W * H * 3];
+  char cmd[96];
+  while (fgets(cmd, sizeof cmd, stdin)) {
+    int a, b;
+    if (!strcmp(cmd, "frame\n")) {
+      for (int i = 0; i < W * H; ++i) {
+        pixels[i * 3] = source[i * 4 + 2];
+        pixels[i * 3 + 1] = source[i * 4 + 1];
+        pixels[i * 3 + 2] = source[i * 4];
+      }
+      if (fwrite(pixels, 1, sizeof pixels, stdout) != sizeof pixels ||
+          fflush(stdout))
+        return 1;
+    } else if (sscanf(cmd, "move %d %d", &a, &b) == 2 && a >= 0 && a < W &&
+               b >= 0 && b < H)
+      XTestFakeMotionEvent(display, 0, a, b, 0);
+    else if (sscanf(cmd, "button %d %d", &a, &b) == 2 && a > 0 && a <= 5)
+      XTestFakeButtonEvent(display, a, !!b, 0);
+    else if (sscanf(cmd, "key %d %d", &a, &b) == 2 && a > 0) {
+      unsigned key = XKeysymToKeycode(display, a);
+      if (key)
+        XTestFakeKeyEvent(display, key, !!b, 0);
+    } else if (!strcmp(cmd, "quit\n"))
+      break;
+    XFlush(display);
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2 || !load_xwd(argv[1]))
     return 2;
@@ -164,6 +197,8 @@ int main(int argc, char **argv) {
   display = XOpenDisplay(NULL);
   if (!display)
     return 4;
+  if (argc == 3 && !strcmp(argv[2], "--usb"))
+    return usb();
   fb = open("/dev/graphics/fb0", O_RDWR | O_CLOEXEC);
   if (fb < 0)
     fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);
@@ -175,6 +210,7 @@ int main(int argc, char **argv) {
     return 6;
   struct pollfd dev[DEVICES] = {0};
   struct touch t[DEVICES] = {0};
+  int touches = 0;
   for (int i = 0; i < DEVICES; i++) {
     char name[64];
     snprintf(name, sizeof name, "/dev/input/event%d", i);
@@ -184,6 +220,18 @@ int main(int argc, char **argv) {
       continue;
     ioctl(dev[i].fd, EVIOCGABS(ABS_MT_POSITION_X), &t[i].x);
     ioctl(dev[i].fd, EVIOCGABS(ABS_MT_POSITION_Y), &t[i].y);
+    if (t[i].x.maximum > t[i].x.minimum && t[i].y.maximum > t[i].y.minimum) {
+      // Do not pass touches through to the underlying recovery.
+      if (ioctl(dev[i].fd, EVIOCGRAB, 1) < 0) {
+        perror("Cannot grab touchscreen");
+        return 7;
+      }
+      touches++;
+    }
+  }
+  if (!touches) {
+    fprintf(stderr, "No multitouch input, use USB display.\n");
+    return 8;
   }
   int active = 30;
   for (;;) {
@@ -195,6 +243,8 @@ int main(int argc, char **argv) {
       continue;
     for (int i = 0; i < DEVICES; i++) {
       if (dev[i].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+        if (t[i].x.maximum > t[i].x.minimum)
+          return 9;
         close(dev[i].fd);
         dev[i].fd = -1;
       } else if (dev[i].revents & POLLIN) {
